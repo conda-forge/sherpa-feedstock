@@ -57,6 +57,7 @@ requirements:
     - lhapdf
     - hepmc3
     - libzip
+    - gzip
     - python
   # Amegic compiles process libraries at runtime ('makelibs'), which drives
   # CMake, so users need cmake + ninja + a C++ compiler at run time.
