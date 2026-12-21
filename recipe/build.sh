@@ -53,7 +53,12 @@ cmake --install build
 # Skip ctest when cross-compiling
 if [[ "${CONDA_BUILD_CROSS_COMPILATION:-}" != "1" || "${CROSSCOMPILING_EMULATOR:-}" != "" ]]; then
   export CMAKE_GENERATOR="Ninja"
-  ctest --test-dir build
+  # The tests load PDF4LHC21_40_pdfas (see recipe.yaml) and set their own
+  # LHAPDF_DATA_PATH=${PREFIX}/share/LHAPDF, so link the set there only for the
+  # test run and remove it again before packaging.
+  ln -s "${SRC_DIR}/lhapdf-sets/PDF4LHC21_40_pdfas" "${PREFIX}/share/LHAPDF/"
+  ctest --test-dir build --output-on-failure
+  rm "${PREFIX}/share/LHAPDF/PDF4LHC21_40_pdfas"
 fi
 
 # Sherpa's autoconf-generated wrapper scripts bake CXX/CC in as the build
