@@ -1,9 +1,9 @@
-From 063370fbd65cabfa8ecb033bb2a569ecf2085db0 Mon Sep 17 00:00:00 2001
+From ef63291b39d41d26fcf5142e415e3d845b7f09f2 Mon Sep 17 00:00:00 2001
 From: Matthew Feickert <matthew.feickert@cern.ch>
 Date: Wed, 17 Jun 2026 00:47:38 -0600
 Subject: [PATCH] Fix invalid add_custom_command keyword usage for modern CMake
 
-Sherpa's CMake uses two add_custom_command calls with keywords that belong to
+Sherpa's CMake uses three add_custom_command calls with keywords that belong to
 the other signature; older CMake silently ignored them, but they are hard errors
 under newer policies (e.g. via cmake_minimum_required(... policy_max)):
 
@@ -11,12 +11,14 @@ under newer policies (e.g. via cmake_minimum_required(... policy_max)):
    is only valid for the TARGET form. (Only reached with SHERPA_ENABLE_PYTHON=ON.)
  * CMakeLists.txt: the unZipNNPDF31 TARGET-form command carried DEPENDS, which is
    only valid for the OUTPUT form.
+ * CMakeLists.txt: the ZipSobol TARGET-form command carried DEPENDS as well.
+   (Only reached with SHERPA_ENABLE_GZIP=ON.)
 
-Both misplaced keywords were no-ops, so removing them is behaviour-preserving.
+All three misplaced keywords were no-ops, so removing them is behaviour-preserving.
 ---
  AddOns/Python/CMakeLists.txt | 1 -
- CMakeLists.txt               | 1 -
- 2 files changed, 2 deletions(-)
+ CMakeLists.txt               | 2 --
+ 2 files changed, 3 deletions(-)
 
 diff --git a/AddOns/Python/CMakeLists.txt b/AddOns/Python/CMakeLists.txt
 index 515b8e5..e87b16c 100644
@@ -31,10 +33,18 @@ index 515b8e5..e87b16c 100644
      COMMAND ${CMAKE_COMMAND}
      ARGS -E copy ${CMAKE_CURRENT_SOURCE_DIR}/${file_i} ${CMAKE_CURRENT_BINARY_DIR}/${file_i}
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index 497f536..2c07f8c 100644
+index 71913c2..bf1aed0 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -675,7 +675,6 @@ add_custom_command(TARGET unZipNNPDF31_nnlo_as_0118_mc PRE_BUILD
+@@ -652,7 +652,6 @@ if (SHERPA_ENABLE_GZIP)
+   add_custom_command(TARGET ZipSobol PRE_BUILD
+        COMMAND ${CMAKE_COMMAND} -E tar cfz 21201${SOBOL_EXT} --  21201
+        WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/ATOOLS/Math/Sobol
+-       DEPENDS ${CMAKE_CURRENT_BINARY_DIR}/ATOOLS/Math/Sobol/21201
+        VERBATIM)
+ endif()
+ if (SHERPA_ENABLE_INTERNAL_PDFS)
+@@ -675,7 +674,6 @@ add_custom_command(TARGET unZipNNPDF31_nnlo_as_0118_mc PRE_BUILD
         COMMAND ${CMAKE_COMMAND} -E remove_directory ${CMAKE_CURRENT_BINARY_DIR}/NNPDF31_nnlo_as_0118_mc
         COMMAND ${CMAKE_COMMAND} -E tar xzf ${CMAKE_CURRENT_SOURCE_DIR}/PDF/NNPDF/NNPDF31_nnlo_as_0118_mc.tar.bz2
         WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
@@ -42,6 +52,3 @@ index 497f536..2c07f8c 100644
         COMMENT "Unpacking NNPDF31_nnlo_as_0118_mc.tar.bz2"
         VERBATIM)
  install(DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/NNPDF31_nnlo_as_0118_mc DESTINATION  ${CMAKE_INSTALL_DATADIR}/SHERPA-MC${VERSIONING}/ COMPONENT doc )
--- 
-2.54.0
-

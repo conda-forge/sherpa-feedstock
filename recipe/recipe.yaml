@@ -8,33 +8,51 @@ package:
   version: ${{ version }}
 
 source:
-  url: https://gitlab.com/sherpa-team/sherpa/-/archive/v${{ version }}/sherpa-v${{ version }}.tar.gz
-  sha256: e460d8798b323c4ef663293a2c918b1463e9641b35703a54d70d25c852c67d36
-  patches:
-    # Allow for modern CMake
-    - set-cmake_minimum_required-policy_max.patch
-    # Sherpa misuses add_custom_command keywords (PRE_BUILD on an OUTPUT command in
-    # the Python bindings; DEPENDS on a TARGET command for the NNPDF unpack). Older
-    # CMake ignored them, but they are hard errors under the policy_max above.
-    - fix-add_custom_command-keywords.patch
-    # conda relocation pads the shortened install prefix with embedded NUL bytes;
-    # std::string keeps them but stat(2)/dlopen(3) truncate at the first NUL, so
-    # baked library paths resolve to a directory and Sherpa aborts at runtime with
-    # "dlopen(${PREFIX}/lib/SHERPA-MC/): not a file" (seen on osx-arm64/aarch64).
-    # Strip NULs where such paths are read and used.
-    - remove-null-characters-for-prefix-replacement.patch
-    - strip-null-bytes-in-Library_Loader.patch
-    # The vendored yaml-cpp uses uint16_t/uint32_t without including <cstdint>,
-    # which GCC 15 no longer provides transitively. Upstream released the fix in
-    # v3.0.2; drop this patch when the feedstock moves off v3.0.0.
-    - add-missing-cstdint-include.patch
-    # SWIG 4.5 dropped the Python 2 C-API compatibility shims, exposing Sherpa's
-    # use of PyString_FromString/PyInt_FromLong in the .i files. Fixed upstream on
-    # master but not in any 3.0.x release, so this patch outlives a version bump.
-    - python3-only-c-api-in-swig-bindings.patch
+  - url: https://gitlab.com/sherpa-team/sherpa/-/archive/v${{ version }}/sherpa-v${{ version }}.tar.gz
+    sha256: e460d8798b323c4ef663293a2c918b1463e9641b35703a54d70d25c852c67d36
+    patches:
+      # Allow for modern CMake
+      - set-cmake_minimum_required-policy_max.patch
+      # Sherpa misuses add_custom_command keywords (PRE_BUILD on an OUTPUT command in
+      # the Python bindings; DEPENDS on the TARGET commands for the NNPDF unpack and,
+      # with SHERPA_ENABLE_GZIP, the Sobol table). Older CMake ignored them, but they
+      # are hard errors under the policy_max above. Still present on upstream master.
+      - fix-add_custom_command-keywords.patch
+      # conda relocation pads the shortened install prefix with embedded NUL bytes;
+      # std::string keeps them but stat(2)/dlopen(3) truncate at the first NUL, so
+      # baked library paths resolve to a directory and Sherpa aborts at runtime with
+      # "dlopen(${PREFIX}/lib/SHERPA-MC/): not a file" (seen on osx-arm64/aarch64).
+      # Strip NULs where such paths are read and used.
+      - remove-null-characters-for-prefix-replacement.patch
+      - strip-null-bytes-in-Library_Loader.patch
+      # The vendored yaml-cpp uses uint16_t/uint32_t without including <cstdint>,
+      # which GCC 15 no longer provides transitively. Upstream released the fix in
+      # v3.0.2; drop this patch when the feedstock moves off v3.0.0.
+      - add-missing-cstdint-include.patch
+      # SWIG 4.5 dropped the Python 2 C-API compatibility shims, exposing Sherpa's
+      # use of PyString_FromString/PyInt_FromLong in the .i files. Fixed upstream on
+      # master but not in any 3.0.x release, so this patch outlives a version bump.
+      - python3-only-c-api-in-swig-bindings.patch
+      # Sherpa re-validates CMAKE_<LANG>_FLAGS one whitespace-separated token at a
+      # time, which drops the lone "-isystem" of conda's "-isystem $PREFIX/include"
+      # and orphans the path. Splitting on " -" keeps such pairs together.
+      # C++: sherpa!1000, released in v3.0.2. C/Fortran: sherpa!1278, released in
+      # v3.0.5. Drop each when the feedstock reaches that release.
+      - fix-cxx-flag-re-validation.patch
+      - fix-c-fortran-flag-re-validation.patch
+      # Gzip_Stream calls zlib's gz* functions, but ToolsOrg only links libzip,
+      # so they resolve only through libzip's own libz dependency. Still on
+      # upstream master.
+      - link-zlib-for-gzip-stream.patch
+  # Default PDF set for proton beams, which the ctest runs load through LHAPDF.
+  # Only used for testing; the same file Sherpa itself downloads when it
+  # bundles LHAPDF (SHERPA_ENABLE_INSTALL_LHAPDF).
+  - url: https://www.hep.ucl.ac.uk/pdf4lhc/pdf4lhc21grids/PDF4LHC21_40_pdfas.tgz
+    sha256: 1554b4a1530fbb353275312cd522e99c640a10a4aa05676a9bc424260a0f1d56
+    target_directory: lhapdf-sets/PDF4LHC21_40_pdfas
 
 build:
-  number: 3
+  number: 4
   skip: win
 
 requirements:
@@ -46,17 +64,18 @@ requirements:
     - ${{ compiler("fortran") }}
     - cmake
     - ninja
-    - pkg-config
+    - pkgconf
     - which
     - grep
     - sed
     # python bindings
     - swig
   host:
-    - sqlite
     - lhapdf
     - hepmc3
     - libzip
+    # SHERPA_ENABLE_GZIP: ATOOLS/Org/Gzip_Stream includes <zlib.h>
+    - zlib
     - python
   # Amegic compiles process libraries at runtime ('makelibs'), which drives
   # CMake, so users need cmake + ninja + a C++ compiler at run time.
