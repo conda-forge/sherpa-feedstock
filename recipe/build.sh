@@ -42,12 +42,19 @@ cmake ${CMAKE_ARGS} \
     -DSHERPA_ENABLE_HEPMC3=ON \
     -DSHERPA_ENABLE_GZIP=ON \
     -DSHERPA_ENABLE_PYTHON=ON \
+    -DSHERPA_ENABLE_UFO=ON \
+    -DSHERPA_ENABLE_ANALYSIS=ON \
     -DCMAKE_CXX_STANDARD=17 \
     -DSHERPA_ENABLE_TESTING=ON \
     -S "${SRC_DIR}" \
     -B build
 cmake build -LH
 cmake --build build --parallel "${CPU_COUNT}"
+# SHERPA_ENABLE_UFO copies a vendored opt_einsum 3.3.0 next to ufo_interface and
+# installs it as a top-level package, over conda-forge's opt_einsum. Drop it
+# from the build tree before installing and use that package instead
+# (ufo_interface only needs opt_einsum.contract).
+rm -r build/MODEL/UFO/src/opt_einsum
 cmake --install build
 
 # Skip ctest when cross-compiling
@@ -68,12 +75,11 @@ fi
 declare -a generated_scripts=(
     "${PREFIX}/bin/Sherpa-config"
     "${PREFIX}/bin/Sherpa-generate-model"
-    "${PREFIX}/bin/make2scons"
     "${PREFIX}/share/SHERPA-MC/makelibs"
 )
 for script in "${generated_scripts[@]}"; do
-    [[ -f "${script}" ]] || continue
     sed -i \
+        -e "s| -I${BUILD_PREFIX}/include||g" \
         -e "s|${BUILD_PREFIX}/bin/||g" \
         -e "s|${HOST}-||g" \
         -e "s| -Wl,--no-as-needed||g" \
@@ -84,7 +90,7 @@ done
 # Sanity check: fail loudly if any build-sandbox path survived the scrub
 # above (e.g. a -I/-L/--sysroot entry we did not anticipate), rather than
 # silently shipping a reference to the now-gone build environment.
-if grep -l -e "${BUILD_PREFIX}" -e "${SRC_DIR}" "${generated_scripts[@]}" 2>/dev/null; then
+if grep -l -e "${BUILD_PREFIX}" -e "${SRC_DIR}" "${generated_scripts[@]}"; then
     echo "ERROR: build-sandbox paths survived in the generated scripts listed above" >&2
     exit 1
 fi

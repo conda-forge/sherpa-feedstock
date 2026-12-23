@@ -14,8 +14,9 @@ source:
       # Allow for modern CMake
       - set-cmake_minimum_required-policy_max.patch
       # Sherpa misuses add_custom_command keywords (PRE_BUILD on an OUTPUT command in
-      # the Python bindings; DEPENDS on the TARGET commands for the NNPDF unpack and,
-      # with SHERPA_ENABLE_GZIP, the Sobol table). Older CMake ignored them, but they
+      # the Python bindings; DEPENDS on the TARGET commands for the NNPDF unpack,
+      # the Sobol table (SHERPA_ENABLE_GZIP) and the UFO test processes
+      # (SHERPA_ENABLE_UFO)). Older CMake ignored them, but they
       # are hard errors under the policy_max above. Still present on upstream master.
       - fix-add_custom_command-keywords.patch
       # conda relocation pads the shortened install prefix with embedded NUL bytes;
@@ -42,7 +43,9 @@ build:
 
 requirements:
   run_exports:
-    - ${{ pin_subpackage("sherpa", upper_bound="x.x") }}
+    # Every library has SOVERSION 0.0.0 and patch releases change the ABI
+    # (e.g. ATOOLS::Random gained virtual methods in 3.0.x), so pin exactly.
+    - ${{ pin_subpackage("sherpa", upper_bound="x.x.x") }}
   build:
     - ${{ stdlib("c") }}
     - ${{ compiler("cxx") }}
@@ -62,6 +65,10 @@ requirements:
     # SHERPA_ENABLE_GZIP: ATOOLS/Org/Gzip_Stream includes <zlib.h>
     - zlib
     - python
+    # only for the UFO interface's ctest (ufo_python_tests)
+    - numpy
+    - sympy
+    - opt_einsum
   # Amegic compiles process libraries at runtime ('makelibs'), which drives
   # CMake, so users need cmake + ninja + a C++ compiler at run time.
   # Intentionally overrides no-compilers-in-run.
@@ -75,6 +82,10 @@ requirements:
     - if: linux
       then: gxx
     - python
+    # Sherpa-generate-model (UFO interface)
+    - numpy
+    - sympy
+    - opt_einsum
 
 tests:
   - package_contents:
@@ -84,6 +95,8 @@ tests:
         - Sherpa-config
         - init_nlo.sh
         - plot_stats.sh
+        - Sherpa-generate-model
+        - Combine_Analysis
         # sconsloops, plot_graphs and makelibs install under share/SHERPA-MC/
         # in v3 (covered by the share/SHERPA-MC/* glob below); make2scons and
         # get_bibtex are no longer shipped.
@@ -95,6 +108,7 @@ tests:
         - SHERPA-MC/AMISIC++/*
         - SHERPA-MC/ATOOLS/*
         # AddOns/Python ships MEProcess.H only when the Python bindings are built
+        - SHERPA-MC/AddOns/Analysis/*
         - SHERPA-MC/AddOns/Python/*
         - SHERPA-MC/BEAM/*
         - SHERPA-MC/COMIX/*
@@ -122,14 +136,17 @@ tests:
         - lib/python*/site-packages/Sherpa.py
         - lib/python*/site-packages/_Sherpa.so
         - lib/python*/site-packages/__pycache__/Sherpa.cpython-*.pyc
+        - lib/python*/site-packages/ufo_interface/*
 
   - python:
       imports:
         - Sherpa
+        - ufo_interface.parser
 
   - files:
       source:
         - Examples
+        - lhapdf-sets
       recipe:
         - tests/amegic_compile/Sherpa.yaml
     script:
@@ -150,20 +167,27 @@ tests:
       - 'case "$(Sherpa-config --cxx)" in *-apple-darwin* | *conda-linux-gnu*) exit 1 ;; esac'
       - '! grep -E "(apple-darwin[0-9.]+|conda-linux-gnu)-(clang|gcc|c\+\+|g\+\+|gfortran)" "${PREFIX}/bin/Sherpa-config" "${PREFIX}/share/SHERPA-MC/makelibs"'
       - Sherpa --help
+      - Sherpa-generate-model --help
+      - 'test -f "${PREFIX}/lib/SHERPA-MC/libSherpaAnalysis${SHLIB_EXT}"'
       - if: build_platform == target_platform
         then:
+          # default proton PDF, from the second source rather than the network
+          - 'export LHAPDF_DATA_PATH="${PWD}/lhapdf-sets:${PREFIX}/share/LHAPDF"'
           - cd Examples/CI/LO_Z
-          - lhapdf install PDF4LHC21_40_pdfas &> download_log.txt
-          - lhapdf install PDF4LHC21_40_pdfas
           - Sherpa
           - cd -
           # Test the Amegic runtime-compilation path (LO, no loop provider needed).
           - cd tests/amegic_compile
           - Sherpa || true             # pass 1: write process source (exits non-zero by design)
+          - test -d Process/Amegic
           - CMAKE_GENERATOR=Ninja ./makelibs -j2   # compile (makelibs drives CMake; force Ninja)
           - Sherpa > pass2.log 2>&1 || { cat pass2.log; false; }   # pass 2: run with compiled libs
           - 'grep -q "Generated events: 100" pass2.log'
           - 'grep -q "XS =" pass2.log'   # v3 reports the cross section as "XS = <value> pb +- (...)"
+          - cd -
+          # UFO: generate and compile a small BSM model
+          - Sherpa-generate-model --ncore 2 --install_dir "${PWD}/ufo-lib" Examples/BSM/UFO_AQGC/AQGC
+          - 'ls ufo-lib/libSherpaAQGC*'
 
 about:
   summary: A Monte Carlo event generator for the Simulation of High-Energy Reactions of PArticles
