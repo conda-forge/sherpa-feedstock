@@ -30,6 +30,10 @@ source:
       # so they resolve only through libzip's own libz dependency. Still on
       # upstream master.
       - link-zlib-for-gzip-stream.patch
+      # write_param_card.py in MadGraph-generated UFO models (the bundled
+      # examples included) raises NameError on Python >=3.13, which aborts
+      # Sherpa-generate-model after the model is built. Still on upstream master.
+      - ufo-tolerate-write_param_card-failure.patch
   # Default PDF set for proton beams, which the ctest runs load through LHAPDF.
   # Only used for testing; the same file Sherpa itself downloads when it
   # bundles LHAPDF (SHERPA_ENABLE_INSTALL_LHAPDF).
@@ -69,13 +73,15 @@ requirements:
     - numpy
     - sympy
     - opt_einsum
-  # Amegic compiles process libraries at runtime ('makelibs'), which drives
-  # CMake, so users need cmake + ninja + a C++ compiler at run time.
+  # Amegic ('makelibs') and Sherpa-generate-model compile libraries at run
+  # time through CMake's default generator, so users need cmake, make and a
+  # C++ compiler. ninja serves CMAKE_GENERATOR=Ninja.
   # Intentionally overrides no-compilers-in-run.
   run:
     - lhapdf
     - hepmc3
     - cmake
+    - make
     - ninja
     - if: osx
       then: clangxx

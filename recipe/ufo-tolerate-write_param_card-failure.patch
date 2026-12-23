@@ -1,0 +1,36 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Chris Burr <christopher.burr@cern.ch>
+Date: Wed, 23 Dec 2026 21:57:04 +0100
+Subject: [PATCH] fix(UFO): don't abort when the model's write_param_card fails
+
+write_param_card.py in MadGraph-generated UFO models, including the AQGC,
+MSSM and MUED examples, sets each parameter with exec() inside a method
+and then reads it back. From Python 3.13 (PEP 667) exec() no longer
+creates local variables there, so it raises NameError and
+Sherpa-generate-model exits after the model library has been built.
+Treat it like a model without the script: warn and skip the example
+parameter card.
+---
+ MODEL/UFO/src/ufo_interface/parser.py.in | 6 ++++++
+ 1 file changed, 6 insertions(+)
+
+diff --git a/MODEL/UFO/src/ufo_interface/parser.py.in b/MODEL/UFO/src/ufo_interface/parser.py.in
+index 18fc69c..dc9fd7f 100644
+--- a/MODEL/UFO/src/ufo_interface/parser.py.in
++++ b/MODEL/UFO/src/ufo_interface/parser.py.in
+@@ -161,6 +161,12 @@ def write_param_card(model_name, ufo_mod):
+     except AttributeError:
+         warning('UFO model does not have a write_param_card script, '
+                 'unable to generate example parameter card')
++    except NameError as err:
++        # write_param_card.py from MadGraph-generated models assigns parameters
++        # with exec() inside a method, which no longer binds local variables
++        # from Python 3.13 (PEP 667)
++        warning(f'UFO model write_param_card script failed ({err}), '
++                'unable to generate example parameter card')
+ 
+ 
+ def gen_color(color, out_dir):
+-- 
+2.55.0
+
