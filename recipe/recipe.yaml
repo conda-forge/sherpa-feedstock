@@ -1,7 +1,7 @@
 schema_version: 1
 
 context:
-  version: "3.0.0"
+  version: "3.0.6"
 
 package:
   name: sherpa
@@ -9,7 +9,7 @@ package:
 
 source:
   - url: https://gitlab.com/sherpa-team/sherpa/-/archive/v${{ version }}/sherpa-v${{ version }}.tar.gz
-    sha256: e460d8798b323c4ef663293a2c918b1463e9641b35703a54d70d25c852c67d36
+    sha256: e91b858c80595b1700254044ff9a42be032c6492c35695984abd5ad1bd787e7a
     patches:
       # Allow for modern CMake
       - set-cmake_minimum_required-policy_max.patch
@@ -25,21 +25,6 @@ source:
       # Strip NULs where such paths are read and used.
       - remove-null-characters-for-prefix-replacement.patch
       - strip-null-bytes-in-Library_Loader.patch
-      # The vendored yaml-cpp uses uint16_t/uint32_t without including <cstdint>,
-      # which GCC 15 no longer provides transitively. Upstream released the fix in
-      # v3.0.2; drop this patch when the feedstock moves off v3.0.0.
-      - add-missing-cstdint-include.patch
-      # SWIG 4.5 dropped the Python 2 C-API compatibility shims, exposing Sherpa's
-      # use of PyString_FromString/PyInt_FromLong in the .i files. Fixed upstream on
-      # master but not in any 3.0.x release, so this patch outlives a version bump.
-      - python3-only-c-api-in-swig-bindings.patch
-      # Sherpa re-validates CMAKE_<LANG>_FLAGS one whitespace-separated token at a
-      # time, which drops the lone "-isystem" of conda's "-isystem $PREFIX/include"
-      # and orphans the path. Splitting on " -" keeps such pairs together.
-      # C++: sherpa!1000, released in v3.0.2. C/Fortran: sherpa!1278, released in
-      # v3.0.5. Drop each when the feedstock reaches that release.
-      - fix-cxx-flag-re-validation.patch
-      - fix-c-fortran-flag-re-validation.patch
       # Gzip_Stream calls zlib's gz* functions, but ToolsOrg only links libzip,
       # so they resolve only through libzip's own libz dependency. Still on
       # upstream master.
@@ -52,7 +37,7 @@ source:
     target_directory: lhapdf-sets/PDF4LHC21_40_pdfas
 
 build:
-  number: 4
+  number: 0
   skip: win
 
 requirements:
