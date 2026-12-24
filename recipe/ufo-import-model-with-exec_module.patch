@@ -1,0 +1,46 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Chris Burr <christopher.burr@cern.ch>
+Date: Thu, 24 Dec 2026 07:13:15 +0100
+Subject: [PATCH] fix(UFO): import the model with exec_module()
+
+Python 3.15 removes the deprecated Loader.load_module(), so
+Sherpa-generate-model fails before reading the model with
+AttributeError: 'SourceFileLoader' object has no attribute
+'load_module'. Build the module from a spec and run exec_module()
+instead, registering it as "ufo" in sys.modules first, as
+load_module() did, so the model's relative imports still resolve.
+---
+ MODEL/UFO/src/ufo_interface/parser.py.in | 10 ++++++----
+ 1 file changed, 6 insertions(+), 4 deletions(-)
+
+diff --git a/MODEL/UFO/src/ufo_interface/parser.py.in b/MODEL/UFO/src/ufo_interface/parser.py.in
+index dc9fd7f..a7f3c8e 100644
+--- a/MODEL/UFO/src/ufo_interface/parser.py.in
++++ b/MODEL/UFO/src/ufo_interface/parser.py.in
+@@ -4,7 +4,7 @@ import re
+ import sys
+ import subprocess
+ import time
+-from importlib.machinery import SourceFileLoader
++import importlib.util
+ from pathlib import Path
+ import multiprocessing
+ from functools import partial
+@@ -128,9 +128,11 @@ def fix_param_writer(path):
+ 
+ def try_import(ufo_path, auto_convert=False):
+     try:
+-        ufo_src = SourceFileLoader("ufo", ufo_path.as_posix())
+-        fix_param_writer(Path(ufo_src.path).parent)
+-        ufo_mod = ufo_src.load_module("ufo")
++        spec = importlib.util.spec_from_file_location("ufo", ufo_path.as_posix())
++        fix_param_writer(Path(spec.origin).parent)
++        ufo_mod = importlib.util.module_from_spec(spec)
++        sys.modules["ufo"] = ufo_mod
++        spec.loader.exec_module(ufo_mod)
+     except FileNotFoundError:
+         error(f'UFO model not found at {ufo_path}.')
+         error('Please check the path and try again.')
+-- 
+2.55.0
+

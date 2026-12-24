@@ -34,6 +34,9 @@ source:
       # examples included) raises NameError on Python >=3.13, which aborts
       # Sherpa-generate-model after the model is built. Still on upstream master.
       - ufo-tolerate-write_param_card-failure.patch
+      # Python 3.15 removes Loader.load_module(), which Sherpa-generate-model
+      # uses to import the model. Still on upstream master.
+      - ufo-import-model-with-exec_module.patch
   # Default PDF set for proton beams, which the ctest runs load through LHAPDF.
   # Only used for testing; the same file Sherpa itself downloads when it
   # bundles LHAPDF (SHERPA_ENABLE_INSTALL_LHAPDF).
