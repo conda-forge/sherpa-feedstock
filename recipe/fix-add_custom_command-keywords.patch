@@ -1,9 +1,9 @@
-From 063370fbd65cabfa8ecb033bb2a569ecf2085db0 Mon Sep 17 00:00:00 2001
+From f4859239690ec8392d4d9d7a8ccd7490575157c6 Mon Sep 17 00:00:00 2001
 From: Matthew Feickert <matthew.feickert@cern.ch>
 Date: Wed, 17 Jun 2026 00:47:38 -0600
 Subject: [PATCH] Fix invalid add_custom_command keyword usage for modern CMake
 
-Sherpa's CMake uses two add_custom_command calls with keywords that belong to
+Sherpa's CMake uses four add_custom_command calls with keywords that belong to
 the other signature; older CMake silently ignored them, but they are hard errors
 under newer policies (e.g. via cmake_minimum_required(... policy_max)):
 
@@ -11,15 +11,19 @@ under newer policies (e.g. via cmake_minimum_required(... policy_max)):
    is only valid for the TARGET form. (Only reached with SHERPA_ENABLE_PYTHON=ON.)
  * CMakeLists.txt: the unZipNNPDF31 TARGET-form command carried DEPENDS, which is
    only valid for the OUTPUT form.
+ * CMakeLists.txt: the ZipSobol TARGET-form command carried DEPENDS as well.
+   (Only reached with SHERPA_ENABLE_GZIP=ON.)
+ * CMakeLists.txt: the unZipTestProcesses TARGET-form command carried DEPENDS
+   too. (Only reached with SHERPA_ENABLE_UFO=ON and SHERPA_ENABLE_TESTING=ON.)
 
-Both misplaced keywords were no-ops, so removing them is behaviour-preserving.
+All four misplaced keywords were no-ops, so removing them is behaviour-preserving.
 ---
  AddOns/Python/CMakeLists.txt | 1 -
- CMakeLists.txt               | 1 -
- 2 files changed, 2 deletions(-)
+ CMakeLists.txt               | 3 ---
+ 2 files changed, 4 deletions(-)
 
 diff --git a/AddOns/Python/CMakeLists.txt b/AddOns/Python/CMakeLists.txt
-index 515b8e5..e87b16c 100644
+index 8bad2fb..341cfd3 100644
 --- a/AddOns/Python/CMakeLists.txt
 +++ b/AddOns/Python/CMakeLists.txt
 @@ -23,7 +23,6 @@ set(PYTHONSRC)
@@ -31,10 +35,18 @@ index 515b8e5..e87b16c 100644
      COMMAND ${CMAKE_COMMAND}
      ARGS -E copy ${CMAKE_CURRENT_SOURCE_DIR}/${file_i} ${CMAKE_CURRENT_BINARY_DIR}/${file_i}
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index 497f536..2c07f8c 100644
+index 5d1ad1d..5054665 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -675,7 +675,6 @@ add_custom_command(TARGET unZipNNPDF31_nnlo_as_0118_mc PRE_BUILD
+@@ -654,7 +654,6 @@ if (SHERPA_ENABLE_GZIP)
+   add_custom_command(TARGET ZipSobol PRE_BUILD
+        COMMAND ${CMAKE_COMMAND} -E tar cfz 21201${SOBOL_EXT} --  21201
+        WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/ATOOLS/Math/Sobol
+-       DEPENDS ${CMAKE_CURRENT_BINARY_DIR}/ATOOLS/Math/Sobol/21201
+        VERBATIM)
+ endif()
+ if (SHERPA_ENABLE_INTERNAL_PDFS)
+@@ -676,7 +675,6 @@ add_custom_command(TARGET unZipNNPDF31_nnlo_as_0118_mc PRE_BUILD
         COMMAND ${CMAKE_COMMAND} -E remove_directory ${CMAKE_CURRENT_BINARY_DIR}/NNPDF31_nnlo_as_0118_mc
         COMMAND ${CMAKE_COMMAND} -E tar xzf ${CMAKE_CURRENT_SOURCE_DIR}/PDF/NNPDF/NNPDF31_nnlo_as_0118_mc.tar.bz2
         WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
@@ -42,6 +54,14 @@ index 497f536..2c07f8c 100644
         COMMENT "Unpacking NNPDF31_nnlo_as_0118_mc.tar.bz2"
         VERBATIM)
  install(DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/NNPDF31_nnlo_as_0118_mc DESTINATION  ${CMAKE_INSTALL_DATADIR}/SHERPA-MC${VERSIONING}/ COMPONENT doc )
+@@ -981,7 +979,6 @@ add_custom_command(TARGET unZipTestProcesses PRE_BUILD
+      COMMAND ${CMAKE_COMMAND} -E remove_directory ${CMAKE_CURRENT_BINARY_DIR}/Tests/End2End/UFO/TestProcesses
+      COMMAND ${CMAKE_COMMAND} -E tar xzf ${CMAKE_CURRENT_BINARY_DIR}/Tests/End2End/UFO/TestProcesses.tar.gz
+      WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/Tests/End2End/UFO
+-     DEPENDS ${CMAKE_CURRENT_BINARY_DIR}/Tests/End2End/UFO/TestProcesses.tar.gz
+      COMMENT "Unpacking UFO Test Processes"
+      VERBATIM)
+ endif()
 -- 
-2.54.0
+2.55.0
 

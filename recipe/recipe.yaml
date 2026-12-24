@@ -1,76 +1,100 @@
 schema_version: 1
 
 context:
-  version: "3.0.0"
+  version: "3.0.6"
 
 package:
   name: sherpa
   version: ${{ version }}
 
 source:
-  url: https://gitlab.com/sherpa-team/sherpa/-/archive/v${{ version }}/sherpa-v${{ version }}.tar.gz
-  sha256: e460d8798b323c4ef663293a2c918b1463e9641b35703a54d70d25c852c67d36
-  patches:
-    # Allow for modern CMake
-    - set-cmake_minimum_required-policy_max.patch
-    # Sherpa misuses add_custom_command keywords (PRE_BUILD on an OUTPUT command in
-    # the Python bindings; DEPENDS on a TARGET command for the NNPDF unpack). Older
-    # CMake ignored them, but they are hard errors under the policy_max above.
-    - fix-add_custom_command-keywords.patch
-    # conda relocation pads the shortened install prefix with embedded NUL bytes;
-    # std::string keeps them but stat(2)/dlopen(3) truncate at the first NUL, so
-    # baked library paths resolve to a directory and Sherpa aborts at runtime with
-    # "dlopen(${PREFIX}/lib/SHERPA-MC/): not a file" (seen on osx-arm64/aarch64).
-    # Strip NULs where such paths are read and used.
-    - remove-null-characters-for-prefix-replacement.patch
-    - strip-null-bytes-in-Library_Loader.patch
-    # The vendored yaml-cpp uses uint16_t/uint32_t without including <cstdint>,
-    # which GCC 15 no longer provides transitively. Upstream released the fix in
-    # v3.0.2; drop this patch when the feedstock moves off v3.0.0.
-    - add-missing-cstdint-include.patch
-    # SWIG 4.5 dropped the Python 2 C-API compatibility shims, exposing Sherpa's
-    # use of PyString_FromString/PyInt_FromLong in the .i files. Fixed upstream on
-    # master but not in any 3.0.x release, so this patch outlives a version bump.
-    - python3-only-c-api-in-swig-bindings.patch
+  - url: https://gitlab.com/sherpa-team/sherpa/-/archive/v${{ version }}/sherpa-v${{ version }}.tar.gz
+    sha256: e91b858c80595b1700254044ff9a42be032c6492c35695984abd5ad1bd787e7a
+    patches:
+      # Allow for modern CMake
+      - set-cmake_minimum_required-policy_max.patch
+      # Sherpa misuses add_custom_command keywords (PRE_BUILD on an OUTPUT command in
+      # the Python bindings; DEPENDS on the TARGET commands for the NNPDF unpack,
+      # the Sobol table (SHERPA_ENABLE_GZIP) and the UFO test processes
+      # (SHERPA_ENABLE_UFO)). Older CMake ignored them, but they
+      # are hard errors under the policy_max above. Still present on upstream master.
+      - fix-add_custom_command-keywords.patch
+      # conda relocation pads the shortened install prefix with embedded NUL bytes;
+      # std::string keeps them but stat(2)/dlopen(3) truncate at the first NUL, so
+      # baked library paths resolve to a directory and Sherpa aborts at runtime with
+      # "dlopen(${PREFIX}/lib/SHERPA-MC/): not a file" (seen on osx-arm64/aarch64).
+      # Strip NULs where such paths are read and used.
+      - remove-null-characters-for-prefix-replacement.patch
+      - strip-null-bytes-in-Library_Loader.patch
+      # Gzip_Stream calls zlib's gz* functions, but ToolsOrg only links libzip,
+      # so they resolve only through libzip's own libz dependency. Still on
+      # upstream master.
+      - link-zlib-for-gzip-stream.patch
+      # write_param_card.py in MadGraph-generated UFO models (the bundled
+      # examples included) raises NameError on Python >=3.13, which aborts
+      # Sherpa-generate-model after the model is built. Still on upstream master.
+      - ufo-tolerate-write_param_card-failure.patch
+      # Python 3.15 removes Loader.load_module(), which Sherpa-generate-model
+      # uses to import the model. Still on upstream master.
+      - ufo-import-model-with-exec_module.patch
+  # Default PDF set for proton beams, which the ctest runs load through LHAPDF.
+  # Only used for testing; the same file Sherpa itself downloads when it
+  # bundles LHAPDF (SHERPA_ENABLE_INSTALL_LHAPDF).
+  - url: https://www.hep.ucl.ac.uk/pdf4lhc/pdf4lhc21grids/PDF4LHC21_40_pdfas.tgz
+    sha256: 1554b4a1530fbb353275312cd522e99c640a10a4aa05676a9bc424260a0f1d56
+    target_directory: lhapdf-sets/PDF4LHC21_40_pdfas
 
 build:
-  number: 3
+  number: 0
   skip: win
 
 requirements:
   run_exports:
-    - ${{ pin_subpackage("sherpa", upper_bound="x.x") }}
+    # Every library has SOVERSION 0.0.0 and patch releases change the ABI
+    # (e.g. ATOOLS::Random gained virtual methods in 3.0.x), so pin exactly.
+    - ${{ pin_subpackage("sherpa", upper_bound="x.x.x") }}
   build:
     - ${{ stdlib("c") }}
     - ${{ compiler("cxx") }}
     - ${{ compiler("fortran") }}
     - cmake
     - ninja
-    - pkg-config
+    - pkgconf
     - which
     - grep
     - sed
     # python bindings
     - swig
   host:
-    - sqlite
     - lhapdf
     - hepmc3
     - libzip
+    # SHERPA_ENABLE_GZIP: ATOOLS/Org/Gzip_Stream includes <zlib.h>
+    - zlib
     - python
-  # Amegic compiles process libraries at runtime ('makelibs'), which drives
-  # CMake, so users need cmake + ninja + a C++ compiler at run time.
+    # only for the UFO interface's ctest (ufo_python_tests)
+    - numpy
+    - sympy
+    - opt_einsum
+  # Amegic ('makelibs') and Sherpa-generate-model compile libraries at run
+  # time through CMake's default generator, so users need cmake, make and a
+  # C++ compiler. ninja serves CMAKE_GENERATOR=Ninja.
   # Intentionally overrides no-compilers-in-run.
   run:
     - lhapdf
     - hepmc3
     - cmake
+    - make
     - ninja
     - if: osx
       then: clangxx
     - if: linux
       then: gxx
     - python
+    # Sherpa-generate-model (UFO interface)
+    - numpy
+    - sympy
+    - opt_einsum
 
 tests:
   - package_contents:
@@ -80,6 +104,8 @@ tests:
         - Sherpa-config
         - init_nlo.sh
         - plot_stats.sh
+        - Sherpa-generate-model
+        - Combine_Analysis
         # sconsloops, plot_graphs and makelibs install under share/SHERPA-MC/
         # in v3 (covered by the share/SHERPA-MC/* glob below); make2scons and
         # get_bibtex are no longer shipped.
@@ -91,6 +117,7 @@ tests:
         - SHERPA-MC/AMISIC++/*
         - SHERPA-MC/ATOOLS/*
         # AddOns/Python ships MEProcess.H only when the Python bindings are built
+        - SHERPA-MC/AddOns/Analysis/*
         - SHERPA-MC/AddOns/Python/*
         - SHERPA-MC/BEAM/*
         - SHERPA-MC/COMIX/*
@@ -118,14 +145,17 @@ tests:
         - lib/python*/site-packages/Sherpa.py
         - lib/python*/site-packages/_Sherpa.so
         - lib/python*/site-packages/__pycache__/Sherpa.cpython-*.pyc
+        - lib/python*/site-packages/ufo_interface/*
 
   - python:
       imports:
         - Sherpa
+        - ufo_interface.parser
 
   - files:
       source:
         - Examples
+        - lhapdf-sets
       recipe:
         - tests/amegic_compile/Sherpa.yaml
     script:
@@ -146,20 +176,27 @@ tests:
       - 'case "$(Sherpa-config --cxx)" in *-apple-darwin* | *conda-linux-gnu*) exit 1 ;; esac'
       - '! grep -E "(apple-darwin[0-9.]+|conda-linux-gnu)-(clang|gcc|c\+\+|g\+\+|gfortran)" "${PREFIX}/bin/Sherpa-config" "${PREFIX}/share/SHERPA-MC/makelibs"'
       - Sherpa --help
+      - Sherpa-generate-model --help
+      - 'test -f "${PREFIX}/lib/SHERPA-MC/libSherpaAnalysis${SHLIB_EXT}"'
       - if: build_platform == target_platform
         then:
+          # default proton PDF, from the second source rather than the network
+          - 'export LHAPDF_DATA_PATH="${PWD}/lhapdf-sets:${PREFIX}/share/LHAPDF"'
           - cd Examples/CI/LO_Z
-          - lhapdf install PDF4LHC21_40_pdfas &> download_log.txt
-          - lhapdf install PDF4LHC21_40_pdfas
           - Sherpa
           - cd -
           # Test the Amegic runtime-compilation path (LO, no loop provider needed).
           - cd tests/amegic_compile
           - Sherpa || true             # pass 1: write process source (exits non-zero by design)
+          - test -d Process/Amegic
           - CMAKE_GENERATOR=Ninja ./makelibs -j2   # compile (makelibs drives CMake; force Ninja)
           - Sherpa > pass2.log 2>&1 || { cat pass2.log; false; }   # pass 2: run with compiled libs
           - 'grep -q "Generated events: 100" pass2.log'
           - 'grep -q "XS =" pass2.log'   # v3 reports the cross section as "XS = <value> pb +- (...)"
+          - cd -
+          # UFO: generate and compile a small BSM model
+          - Sherpa-generate-model --ncore 2 --install_dir "${PWD}/ufo-lib" Examples/BSM/UFO_AQGC/AQGC
+          - 'ls ufo-lib/libSherpaAQGC*'
 
 about:
   summary: A Monte Carlo event generator for the Simulation of High-Energy Reactions of PArticles

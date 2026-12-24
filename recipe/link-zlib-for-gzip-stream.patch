@@ -1,0 +1,36 @@
+From 7b9583767e4150e5d90d2be27e1c007d4bcde2b3 Mon Sep 17 00:00:00 2001
+From: Chris Burr <christopher.burr@cern.ch>
+Date: Wed, 23 Dec 2026 09:10:28 +0100
+Subject: [PATCH] Link ToolsOrg against zlib when SHERPA_ENABLE_GZIP is on
+
+Gzip_Stream.C calls gzopen/gzread/gzclose, but ToolsOrg only links
+LibZip, so the zlib symbols resolve only because libzip happens to
+depend on libz. Find ZLIB and link it explicitly.
+---
+ ATOOLS/Org/CMakeLists.txt | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/ATOOLS/Org/CMakeLists.txt b/ATOOLS/Org/CMakeLists.txt
+index 58b8745..3f175f8 100644
+--- a/ATOOLS/Org/CMakeLists.txt
++++ b/ATOOLS/Org/CMakeLists.txt
+@@ -1,5 +1,6 @@
+  
+ if (SHERPA_ENABLE_GZIP)
++ find_package(ZLIB REQUIRED)
+  set(GZIPSTREAMSOURCES Gzip_Stream.C)
+  set(GZIPSTREAMHEADERS Gzip_Stream.H)
+ endif()
+@@ -88,6 +89,9 @@ sherpa_handle_shared_library(ToolsOrg ToolsOrg)
+ 
+ target_link_libraries(ToolsOrg PRIVATE LibZip::LibZip)
+ target_link_libraries(ToolsOrg PRIVATE ${CMAKE_DL_LIBS})
++if (SHERPA_ENABLE_GZIP)
++  target_link_libraries(ToolsOrg PRIVATE ZLIB::ZLIB)
++endif()
+ if (SHERPA_ENABLE_THREADING)
+   target_link_libraries(ToolsOrg PRIVATE Threads::Threads)
+ endif()
+-- 
+2.55.0
+

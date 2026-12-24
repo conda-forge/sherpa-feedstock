@@ -20,23 +20,6 @@ sed -i \
     -e "s|set(GITREV \"unknownrevision\")|set(GITREV \"v${PKG_VERSION}\")|" \
     "${SRC_DIR}/CMakeLists.txt"
 
-# Sherpa's CMakeLists.txt re-validates every token of CMAKE_{C,CXX,Fortran}_FLAGS
-# through check_<lang>_compiler_flag(), splitting the flags on whitespace first.
-# This breaks conda's two-token "-isystem ${PREFIX}/include": the lone "-isystem"
-# fails the check and is dropped, orphaning the bare "${PREFIX}/include" path.
-# That bare path both hides headers like libzip's <zip.h> at compile time and is
-# handed to the linker ("ld: ${PREFIX}/include: Is a directory") at link time.
-# Collapse it to the joined single-token form "-isystem${PREFIX}/include" (gcc
-# and clang accept -isystem with no space); this survives the filter intact and
-# preserves the original -isystem semantics. CMAKE_FORCE_FLAGS=ON additionally
-# tells Sherpa to keep the flags verbatim (otherwise the filter also drops
-# conda's -fdebug-prefix-map).
-search="-isystem ${PREFIX}/include"
-replace="-isystem${PREFIX}/include"
-export CFLAGS="${CFLAGS//${search}/${replace}}"
-export CXXFLAGS="${CXXFLAGS//${search}/${replace}}"
-export FFLAGS="${FFLAGS//${search}/${replace}}"
-
 # Sherpa's shared libraries have incomplete inter-library link dependencies and
 # rely on the executable loading every library into one global symbol scope (its
 # libs are built with undefined symbols left to resolve at runtime). conda's
@@ -57,17 +40,32 @@ cmake ${CMAKE_ARGS} \
     -G Ninja \
     -DCMAKE_FORCE_FLAGS=ON \
     -DSHERPA_ENABLE_HEPMC3=ON \
+    -DSHERPA_ENABLE_GZIP=ON \
     -DSHERPA_ENABLE_PYTHON=ON \
+    -DSHERPA_ENABLE_UFO=ON \
+    -DSHERPA_ENABLE_ANALYSIS=ON \
     -DCMAKE_CXX_STANDARD=17 \
+    -DSHERPA_ENABLE_TESTING=ON \
     -S "${SRC_DIR}" \
     -B build
 cmake build -LH
 cmake --build build --parallel "${CPU_COUNT}"
+# SHERPA_ENABLE_UFO copies a vendored opt_einsum 3.3.0 next to ufo_interface and
+# installs it as a top-level package, over conda-forge's opt_einsum. Drop it
+# from the build tree before installing and use that package instead
+# (ufo_interface only needs opt_einsum.contract).
+rm -r build/MODEL/UFO/src/opt_einsum
 cmake --install build
 
 # Skip ctest when cross-compiling
 if [[ "${CONDA_BUILD_CROSS_COMPILATION:-}" != "1" || "${CROSSCOMPILING_EMULATOR:-}" != "" ]]; then
-  ctest --test-dir build
+  export CMAKE_GENERATOR="Ninja"
+  # The tests load PDF4LHC21_40_pdfas (see recipe.yaml) and set their own
+  # LHAPDF_DATA_PATH=${PREFIX}/share/LHAPDF, so link the set there only for the
+  # test run and remove it again before packaging.
+  ln -s "${SRC_DIR}/lhapdf-sets/PDF4LHC21_40_pdfas" "${PREFIX}/share/LHAPDF/"
+  ctest --test-dir build --output-on-failure
+  rm "${PREFIX}/share/LHAPDF/PDF4LHC21_40_pdfas"
 fi
 
 # Sherpa's autoconf-generated wrapper scripts bake CXX/CC in as the build
@@ -77,12 +75,11 @@ fi
 declare -a generated_scripts=(
     "${PREFIX}/bin/Sherpa-config"
     "${PREFIX}/bin/Sherpa-generate-model"
-    "${PREFIX}/bin/make2scons"
     "${PREFIX}/share/SHERPA-MC/makelibs"
 )
 for script in "${generated_scripts[@]}"; do
-    [[ -f "${script}" ]] || continue
     sed -i \
+        -e "s| -I${BUILD_PREFIX}/include||g" \
         -e "s|${BUILD_PREFIX}/bin/||g" \
         -e "s|${HOST}-||g" \
         -e "s| -Wl,--no-as-needed||g" \
@@ -93,7 +90,7 @@ done
 # Sanity check: fail loudly if any build-sandbox path survived the scrub
 # above (e.g. a -I/-L/--sysroot entry we did not anticipate), rather than
 # silently shipping a reference to the now-gone build environment.
-if grep -l -e "${BUILD_PREFIX}" -e "${SRC_DIR}" "${generated_scripts[@]}" 2>/dev/null; then
+if grep -l -e "${BUILD_PREFIX}" -e "${SRC_DIR}" "${generated_scripts[@]}"; then
     echo "ERROR: build-sandbox paths survived in the generated scripts listed above" >&2
     exit 1
 fi
